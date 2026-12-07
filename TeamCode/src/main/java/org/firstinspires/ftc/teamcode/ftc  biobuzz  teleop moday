@@ -15,7 +15,8 @@ public class BioBuzzTeleOpShooterEstatico extends LinearOpMode {
 
     public static double SLOW_MODE_SPEED = 0.35;
     public static double NORMAL_MODE_SPEED = 0.75; // Reducido a 75% para proteger bateria y evitar picos de corriente
-    public static double SHOOTER_POWER = 0.90;     // Potencia equilibrada para el shooter estatico
+    public static double SHOOTER_POWER = 0.25;     // Potencia equilibrada para el shooter estatico
+    
     public static double STRAFE_MULTIPLIER = 1.15;
     public static double ACCEL_LIMIT = 5.0;        // Limite de aceleracion (slew-rate) para evitar caidas bruscas de voltaje
 
@@ -39,12 +40,12 @@ public class BioBuzzTeleOpShooterEstatico extends LinearOpMode {
         backRight  = hardwareMap.get(DcMotorEx.class, "backRight");
 
         // Motores del Shooter Estatico Dual (1 adelante, 1 atras para impulsar juntos)
-        try { shooter1 = hardwareMap.get(DcMotorEx.class, "shooter"); } catch (Exception e) { shooter1 = null; }
+        try { shooter1 = hardwareMap.get(DcMotorEx.class, "shooter1"); } catch (Exception e) { shooter1 = null; }
         try { shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2"); } catch (Exception e) { shooter2 = null; }
 
         // Motores de Intake y Transfer
-        try { intake = hardwareMap.get(DcMotor.class, "intake"); } catch (Exception e) { intake = null; }
-        try { transfer = hardwareMap.get(DcMotor.class, "transfer"); } catch (Exception e) { transfer = null; }
+        //try { intake = hardwareMap.get(DcMotor.class, "intake"); } catch (Exception e) { intake = null; }
+        //try { transfer = hardwareMap.get(DcMotor.class, "transfer"); } catch (Exception e) { transfer = null; }
 
         // Direcciones del chasis Mecanum
         frontLeft.setDirection(DcMotorSimple.Direction.REVERSE);
@@ -60,12 +61,12 @@ public class BioBuzzTeleOpShooterEstatico extends LinearOpMode {
 
         // Direcciones del Shooter Dual
         if (shooter1 != null) {
-            shooter1.setDirection(DcMotorSimple.Direction.FORWARD);
+            shooter1.setDirection(DcMotorSimple.Direction.REVERSE);
             shooter1.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
             shooter1.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         }
         if (shooter2 != null) {
-            shooter2.setDirection(DcMotorSimple.Direction.REVERSE);
+            shooter2.setDirection(DcMotorSimple.Direction.FORWARD);
             shooter2.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
             shooter2.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         }
@@ -130,8 +131,12 @@ public class BioBuzzTeleOpShooterEstatico extends LinearOpMode {
             }
 
             double shooterPow = shooterActive ? SHOOTER_POWER : 0.0;
-            if (shooter1 != null) shooter1.setPower(shooterPow);
-            if (shooter2 != null) shooter2.setPower(shooterPow);
+            //setting 1 (straighter shot)
+            //if (shooter1 != null) shooter1.setPower(shooterPow*1.20);
+            //if (shooter2 != null) shooter2.setPower(shooterPow*2.5);
+            //setting 2 (curve shot)
+            if (shooter1 != null) shooter1.setPower(shooterPow*3);
+            if (shooter2 != null) shooter2.setPower(shooterPow*1);
 
             // 3. INTAKE Y TRANSFER
             if (gamepad1.left_trigger > 0.1) {

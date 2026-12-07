@@ -1,0 +1,160 @@
+package org.firstinspires.ftc.teamcode;
+
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+
+import java.util.Locale;
+
+@TeleOp(name = "BioBuzz TeleOp", group = "1. TELEOP")
+public class BioBuzzTeleOpShooterEstatico extends LinearOpMode {
+
+    public static double SLOW_MODE_SPEED = 0.35;
+    public static double NORMAL_MODE_SPEED = 0.75; // Reducido a 75% para proteger bateria y evitar picos de corriente
+    public static double SHOOTER_POWER = 0.90;     // Potencia equilibrada para el shooter estatico
+    public static double STRAFE_MULTIPLIER = 1.15;
+    public static double ACCEL_LIMIT = 5.0;        // Limite de aceleracion (slew-rate) para evitar caidas bruscas de voltaje
+
+    private final ElapsedTime loopTimer = new ElapsedTime();
+    private DcMotorEx frontLeft, frontRight, backLeft, backRight;
+    private DcMotorEx shooter1, shooter2;
+    private DcMotor intake, transfer;
+
+    private boolean shooterActive = false;
+    private boolean prevRb = false;
+
+    // Variables de suavizado para evitar picos de corriente (Brownouts)
+    private double smoothFl = 0.0, smoothBl = 0.0, smoothFr = 0.0, smoothBr = 0.0;
+
+    @Override
+    public void runOpMode() {
+        // Inicialización de los 4 motores del chasis Mecanum
+        frontLeft  = hardwareMap.get(DcMotorEx.class, "frontLeft");
+        frontRight = hardwareMap.get(DcMotorEx.class, "frontRight");
+        backLeft   = hardwareMap.get(DcMotorEx.class, "backLeft");
+        backRight  = hardwareMap.get(DcMotorEx.class, "backRight");
+
+        // Motores del Shooter Estatico Dual (1 adelante, 1 atras para impulsar juntos)
+        try { shooter1 = hardwareMap.get(DcMotorEx.class, "shooter"); } catch (Exception e) { shooter1 = null; }
+        try { shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2"); } catch (Exception e) { shooter2 = null; }
+
+        // Motores de Intake y Transfer
+        try { intake = hardwareMap.get(DcMotor.class, "intake"); } catch (Exception e) { intake = null; }
+        try { transfer = hardwareMap.get(DcMotor.class, "transfer"); } catch (Exception e) { transfer = null; }
+
+        // Direcciones del chasis Mecanum
+        frontLeft.setDirection(DcMotorSimple.Direction.REVERSE);
+        backLeft.setDirection(DcMotorSimple.Direction.REVERSE);
+        frontRight.setDirection(DcMotorSimple.Direction.FORWARD);
+        backRight.setDirection(DcMotorSimple.Direction.FORWARD);
+
+        for (DcMotorEx m : new DcMotorEx[]{frontLeft, frontRight, backLeft, backRight}) {
+            m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            m.setPower(0.0);
+        }
+
+        // Direcciones del Shooter Dual
+        if (shooter1 != null) {
+            shooter1.setDirection(DcMotorSimple.Direction.FORWARD);
+            shooter1.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+            shooter1.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        }
+        if (shooter2 != null) {
+            shooter2.setDirection(DcMotorSimple.Direction.REVERSE);
+            shooter2.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+            shooter2.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        }
+
+        if (intake != null) intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        if (transfer != null) transfer.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+
+        telemetry.addLine("=== BIOBUZZ TELEOP (MONITOREO DE BOTONES) ===");
+        telemetry.addLine("• Joystick Izq: Chasis Mecanum (Drive + Strafe)");
+        telemetry.addLine("• RB o RT: Doble Shooter | LT: Intake | B: Expulsar");
+        telemetry.update();
+
+        waitForStart();
+        loopTimer.reset();
+
+        while (opModeIsActive()) {
+            double dt = Math.max(0.001, Math.min(0.1, loopTimer.seconds()));
+            loopTimer.reset();
+            double loopHz = dt > 0 ? 1.0 / dt : 60.0;
+
+            // 1. CHASSIS MECANUM
+            double drive  = -gamepad1.left_stick_y;
+            double strafe = gamepad1.left_stick_x * STRAFE_MULTIPLIER;
+            double rotate = gamepad1.right_stick_x;
+
+            double speed = gamepad1.left_bumper ? SLOW_MODE_SPEED : NORMAL_MODE_SPEED;
+
+            double frontLeftPower  = drive + strafe + rotate;
+            double backLeftPower   = drive - strafe + rotate;
+            double frontRightPower = drive - strafe - rotate;
+            double backRightPower  = drive + strafe - rotate;
+
+            double max = Math.max(1.0, Math.max(
+                    Math.max(Math.abs(frontLeftPower), Math.abs(frontRightPower)),
+                    Math.max(Math.abs(backLeftPower), Math.abs(backRightPower))
+            ));
+
+            double targetFl = (frontLeftPower / max) * speed;
+            double targetBl = (backLeftPower / max) * speed;
+            double targetFr = (frontRightPower / max) * speed;
+            double targetBr = (backRightPower / max) * speed;
+
+            double maxStep = ACCEL_LIMIT * dt;
+            smoothFl = Range.clip(targetFl, smoothFl - maxStep, smoothFl + maxStep);
+            smoothBl = Range.clip(targetBl, smoothBl - maxStep, smoothBl + maxStep);
+            smoothFr = Range.clip(targetFr, smoothFr - maxStep, smoothFr + maxStep);
+            smoothBr = Range.clip(targetBr, smoothBr - maxStep, smoothBr + maxStep);
+
+            frontLeft.setPower(smoothFl);
+            backLeft.setPower(smoothBl);
+            frontRight.setPower(smoothFr);
+            backRight.setPower(smoothBr);
+
+            // 2. DOBLE SHOOTER ESTATICO (1 SOLO BOTON: RB o RT)
+            boolean rbPressed = gamepad1.right_bumper && !prevRb;
+            prevRb = gamepad1.right_bumper;
+
+            if (rbPressed) {
+                shooterActive = !shooterActive;
+            } else if (gamepad1.right_trigger > 0.15) {
+                shooterActive = true;
+            }
+
+            double shooterPow = shooterActive ? SHOOTER_POWER : 0.0;
+            if (shooter1 != null) shooter1.setPower(shooterPow);
+            if (shooter2 != null) shooter2.setPower(shooterPow);
+
+            // 3. INTAKE Y TRANSFER
+            if (gamepad1.left_trigger > 0.1) {
+                if (intake != null) intake.setPower(0.90);
+                if (transfer != null) transfer.setPower(1.0);
+            } else if (gamepad1.b) {
+                if (intake != null) intake.setPower(-0.90);
+                if (transfer != null) transfer.setPower(-1.0);
+            } else {
+                if (intake != null) intake.setPower(0.0);
+                if (transfer != null) {
+                    if (gamepad1.dpad_up) transfer.setPower(1.0);
+                    else if (gamepad1.dpad_down) transfer.setPower(-1.0);
+                    else transfer.setPower(0.0);
+                }
+            }
+
+            // 4. TELEMETRÍA EN VIVO (Con monitoreo de botones)
+            telemetry.addData("[SISTEMA]", String.format(Locale.US, "%.0f Hz", loopHz));
+            telemetry.addData("[DOBLE SHOOTER]", shooterActive ? "ENCENDIDO" : "APAGADO");
+            telemetry.addData("[BOTONES GP1]", String.format(Locale.US, "RB:%b | RT:%.2f | LT:%.2f | B:%b | A:%b",
+                    gamepad1.right_bumper, gamepad1.right_trigger, gamepad1.left_trigger, gamepad1.b, gamepad1.a));
+            telemetry.update();
+        }
+    }
+}
